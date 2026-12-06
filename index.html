@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,7 +7,8 @@
 <title>RGTADS QR Scanner</title>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#111827;color:#fff;font-family:Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#111827;color:#fff;font-family:Arial,sans-serif}
 main{max-width:520px;margin:auto;padding:18px}
 h1{font-size:22px;text-align:center;margin:8px 0}
 .sub{text-align:center;color:#cbd5e1;font-size:13px;margin:0 0 18px}
@@ -34,6 +36,7 @@ button:disabled{opacity:.5}
 </section>
 <p class="note">For TIME IN and TIME OUT, a fresh camera photo is required. Gallery uploads are not accepted. Keep this page open until the parent attendance page confirms the result.</p>
 </main>
+
 <script>
 const ALLOWED=['TIME_IN','TIME_OUT','LUNCH_OUT','LUNCH_IN','DINNER_OUT','DINNER_IN'];
 const params=new URLSearchParams(location.search);
@@ -42,86 +45,189 @@ const statusEl=document.getElementById('status');
 const photoVideo=document.getElementById('photoVideo');
 const captureBtn=document.getElementById('captureBtn');
 const cancelBtn=document.getElementById('cancelBtn');
-let qrScanner=null, qrToken=null, photoStream=null, finished=false;
 
-function status(message){statusEl.textContent=message;}
+let qrScanner=null;
+let qrToken=null;
+let photoStream=null;
+let finished=false;
+
+function status(message){
+  statusEl.textContent=message;
+}
+
 function sendToParent(payload){
-  if(!window.opener){status('Walang parent attendance page. Isara ito at buksan ang scanner mula sa Apps Script.');return;}
+  if(!window.opener){
+    status('Walang parent attendance page. Isara ito at buksan ang scanner mula sa Apps Script.');
+    return;
+  }
   window.opener.postMessage(payload,'*');
 }
-function stopQr(){
-  if(qrScanner){qrScanner.stop().catch(()=>{});qrScanner.clear().catch(()=>{});qrScanner=null;}
+
+// FIXED: wait for QR camera to stop, then clear it safely.
+async function stopQr(){
+  const scanner=qrScanner;
+  qrScanner=null;
+
+  if(scanner){
+    try{
+      await scanner.stop();
+    }catch(err){
+      // Continue cleanup even if camera already stopped.
+    }
+
+    try{
+      scanner.clear();
+    }catch(err){
+      // Ignore cleanup errors.
+    }
+  }
 }
-function cancelScan(){
-  stopQr();
-  if(photoStream){photoStream.getTracks().forEach(t=>t.stop());photoStream=null;}
+
+async function cancelScan(){
+  await stopQr();
+
+  if(photoStream){
+    photoStream.getTracks().forEach(t=>t.stop());
+    photoStream=null;
+  }
+
   window.close();
 }
+
 async function startQr(){
-  if(!ALLOWED.includes(eventType)){status('Invalid event. Isara at pumili ulit sa attendance page.');return;}
-  if(typeof Html5Qrcode==='undefined'){status('Hindi ma-load ang QR scanner library. Check internet connection.');return;}
+  if(!ALLOWED.includes(eventType)){
+    status('Invalid event. Isara at pumili ulit sa attendance page.');
+    return;
+  }
+
+  if(typeof Html5Qrcode==='undefined'){
+    status('Hindi ma-load ang QR scanner library. Check internet connection.');
+    return;
+  }
+
   qrScanner=new Html5Qrcode('reader');
+
   try{
-    await qrScanner.start({facingMode:'environment'},{fps:10,qrbox:{width:240,height:240}},async(decodedText)=>{
-      if(finished)return;
-      finished=true;
-      qrToken=decodedText.trim();
-      stopQr();
-      cancelBtn.classList.remove('hidden');
-      if(eventType==='TIME_IN'||eventType==='TIME_OUT'){
-        await startPhoto();
-      }else{
-        status('QR scanned. Ipinapadala sa attendance page...');
-        sendToParent({type:'RGTADS_ATTENDANCE',token:qrToken,eventType:eventType,photoData:''});
-      }
-    },()=>{});
+    await qrScanner.start(
+      {facingMode:'environment'},
+      {fps:10,qrbox:{width:240,height:240}},
+      async(decodedText)=>{
+        if(finished)return;
+
+        finished=true;
+        qrToken=decodedText.trim();
+
+        // Important: stop and clear rear camera before opening front camera.
+        await stopQr();
+
+        cancelBtn.classList.remove('hidden');
+
+        if(eventType==='TIME_IN'||eventType==='TIME_OUT'){
+          await startPhoto();
+        }else{
+          status('QR scanned. Ipinapadala sa attendance page...');
+          sendToParent({
+            type:'RGTADS_ATTENDANCE',
+            token:qrToken,
+            eventType:eventType,
+            photoData:''
+          });
+        }
+      },
+      ()=>{}
+    );
+
     status('Itapat ang employee QR code sa loob ng kahon.');
   }catch(err){
     status('Hindi mabuksan ang rear camera: '+(err.message||err)+'. Payagan ang camera permission at gumamit ng HTTPS browser.');
   }
 }
+
 async function startPhoto(){
-  status('QR verified locally. Buksan ang front camera para sa live photo.');
+  status('QR scanned. Binubuksan ang front camera para sa live photo.');
+
   try{
-    photoStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}}});
+    photoStream=await navigator.mediaDevices.getUserMedia({
+      audio:false,
+      video:{
+        facingMode:'user',
+        width:{ideal:1280},
+        height:{ideal:720}
+      }
+    });
+
     photoVideo.srcObject=photoStream;
     photoVideo.style.display='block';
+
     await photoVideo.play();
+
     captureBtn.classList.remove('hidden');
+
     status('Iharap ang camera sa employee at pindutin ang CAPTURE LIVE PHOTO.');
   }catch(err){
     status('Hindi mabuksan ang front camera: '+(err.message||err)+'. Walang attendance na naitala. Payagan ang camera permission at subukan ulit.');
   }
 }
+
 function capturePhoto(){
-  if(!photoVideo.videoWidth){status('Hintaying maging ready ang camera.');return;}
+  if(!photoVideo.videoWidth){
+    status('Hintaying maging ready ang camera.');
+    return;
+  }
+
   const canvas=document.createElement('canvas');
   const maxWidth=1280;
   const scale=Math.min(1,maxWidth/photoVideo.videoWidth);
+
   canvas.width=Math.round(photoVideo.videoWidth*scale);
   canvas.height=Math.round(photoVideo.videoHeight*scale);
-  canvas.getContext('2d').drawImage(photoVideo,0,0,canvas.width,canvas.height);
+
+  canvas.getContext('2d').drawImage(
+    photoVideo,0,0,canvas.width,canvas.height
+  );
+
   const photoData=canvas.toDataURL('image/jpeg',0.78);
-  if(photoData.length>6.8*1024*1024){status('Masyadong malaki ang photo. Subukan ulit.');return;}
-  if(photoStream){photoStream.getTracks().forEach(t=>t.stop());photoStream=null;}
+
+  if(photoData.length>6.8*1024*1024){
+    status('Masyadong malaki ang photo. Subukan ulit.');
+    return;
+  }
+
+  if(photoStream){
+    photoStream.getTracks().forEach(t=>t.stop());
+    photoStream=null;
+  }
+
   photoVideo.style.display='none';
   captureBtn.disabled=true;
+
   status('Ipinapadala ang QR at live photo sa attendance page...');
-  sendToParent({type:'RGTADS_ATTENDANCE',token:qrToken,eventType:eventType,photoData:photoData});
+
+  sendToParent({
+    type:'RGTADS_ATTENDANCE',
+    token:qrToken,
+    eventType:eventType,
+    photoData:photoData
+  });
 }
+
 window.addEventListener('message',function(event){
   if(event.origin!=='https://script.google.com' &&
-     event.origin!=='https://script.googleusercontent.com') return;
+     event.origin!=='https://script.googleusercontent.com')return;
+
   const d=event.data||{};
+
   if(d.type==='RGTADS_VERIFIED'){
     status('Employee verified: '+d.employeeName+'. Hintayin ang confirmation sa attendance page.');
   }
+
   if(d.type==='RGTADS_RESULT'){
     status(d.result && d.result.message ? d.result.message : 'Attendance result received.');
     captureBtn.classList.add('hidden');
     cancelBtn.textContent='CLOSE';
   }
 });
+
 startQr();
 </script>
 </body>
