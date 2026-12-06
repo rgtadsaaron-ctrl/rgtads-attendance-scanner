@@ -16,7 +16,7 @@
 </main>
 <script>
 const ALLOWED=['TIME_IN','TIME_OUT','LUNCH_OUT','LUNCH_IN','DINNER_OUT','DINNER_IN'];
-const AUDIO_BASE='https://rgtadsaaron-ctrl.github.io/rgtads-attendance-scanner/audio/';
+const AUDIO_BASE='https://rgtadsaaron-ctrl.github.io/rgtads-attendance-scanner/';
 const params=new URLSearchParams(location.search),eventType=(params.get('event')||'').toUpperCase();
 const statusEl=document.getElementById('status'),photoVideo=document.getElementById('photoVideo'),captureBtn=document.getElementById('captureBtn'),cancelBtn=document.getElementById('cancelBtn');
 let qrScanner=null,qrToken=null,photoStream=null,finished=false,failedPlayed=false;
